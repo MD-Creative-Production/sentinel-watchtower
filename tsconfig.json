@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "ES2021",
+    "strict": true,
+    "strictNullChecks": true,
+    "noImplicitAny": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "resolveJsonModule": true,
+    "outDir": "./dist",
+    "rootDir": "./",
+    "types": ["node", "jest"],
+    "paths": {
+      "@common/*": ["./apps/backend/src/common/*"],
+      "@modules/*": ["./apps/backend/src/modules/*"],
+      "@integrations/*": ["./apps/backend/src/integrations/*"]
+    }
+  },
+  "include": [
+    "apps/backend/**/*",
+    "libs/**/*",
+    "database/**/*",
+    "src/modules/reports/**/*",
+    "tests/**/*",
+    "prisma.config.ts"
+  ],
+  "exclude": ["node_modules", "dist", "apps/dashboard"]
+}

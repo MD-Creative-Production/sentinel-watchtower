@@ -1,0 +1,459 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                      String                   @id @default(cuid())
+  email                   String                   @unique
+  createdAt               DateTime                 @default(now())
+  alerts                  Alert[]
+  watchlist               Watchlist[]
+  notificationPreferences NotificationPreference[]
+  auditLogs               AuditLog[]
+  apiKeys                 ApiKey[]
+  assignedIncidents       Incident[]
+  memberships             Membership[]
+  invitationsSent         Invitation[]
+  ownedOrganizations      Organization[]           @relation("OrganizationOwner")
+  leadCases               Case[]                   @relation("LeadInvestigator")
+  caseAssignments         CaseAssignee[]
+  caseActivities          CaseActivityLog[]        @relation("CaseActivityActor")
+
+  @@map("users")
+}
+
+model Alert {
+  id         String   @id @default(cuid())
+  userId     String
+  incidentId String?
+  message    String
+  severity   String
+  status     String   @default("open")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+
+  user     User      @relation(fields: [userId], references: [id])
+  incident Incident? @relation(fields: [incidentId], references: [id])
+
+  @@index([incidentId])
+  @@map("alerts")
+}
+
+model Watchlist {
+  id         String   @id @default(cuid())
+  userId     String
+  label      String
+  address    String
+  assetCode  String?
+  isWallet   Boolean  @default(true)
+  isContract Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("watchlists")
+}
+
+model NotificationPreference {
+  id              String   @id @default(cuid())
+  userId          String
+  discordEnabled  Boolean  @default(false)
+  telegramEnabled Boolean  @default(false)
+  emailEnabled    Boolean  @default(false)
+  alertTypes      String[]
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notification_preferences")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String
+  actor     String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  keyHash    String    @unique
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([revokedAt])
+  @@map("api_keys")
+}
+
+model Proposal {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  status      String   @default("active") // "active", "passed", "rejected"
+  proposer    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  votes  Vote[]
+  events GovernanceEvent[]
+
+  @@map("proposals")
+}
+
+model Vote {
+  id         String   @id @default(cuid())
+  proposalId String
+  voter      String
+  choice     String // "yes", "no", "abstain"
+  weight     String
+  createdAt  DateTime @default(now())
+
+  proposal Proposal @relation(fields: [proposalId], references: [id])
+
+  @@map("votes")
+}
+
+model GovernanceEvent {
+  id              String   @id @default(cuid())
+  eventType       String // "proposal_created", "vote_cast"
+  proposalId      String?
+  voter           String?
+  transactionHash String   @unique
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  proposal Proposal? @relation(fields: [proposalId], references: [id])
+
+  @@map("governance_events")
+}
+
+// ---------------------------------------------------------------------------
+// Investigation Notes – issue #127
+// ---------------------------------------------------------------------------
+
+model InvestigationNote {
+  id         String    @id @default(cuid())
+  caseId     String
+  authorId   String
+  authorName String
+  title      String?
+  content    String
+  tags       String[]
+  deleted    Boolean   @default(false)
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  auditEntries NoteAuditLog[]
+  case         Case?          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@map("investigation_notes")
+}
+
+model NoteAuditLog {
+  id             String   @id @default(cuid())
+  noteId         String
+  action         String // "created" | "updated" | "deleted"
+  actorId        String
+  actorName      String
+  previousValues Json?
+  newValues      Json
+  timestamp      DateTime @default(now())
+
+  note InvestigationNote @relation(fields: [noteId], references: [id])
+
+  @@index([noteId])
+  @@map("note_audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Incident Management – issue #120
+// ---------------------------------------------------------------------------
+
+model Incident {
+  id              String    @id @default(cuid())
+  title           String
+  description     String
+  status          String    @default("new") // new|open|acknowledged|investigating|contained|resolved|closed|reopened
+  severity        String    @default("medium") // low|medium|high|critical
+  priority        String    @default("p3") // p1|p2|p3|p4
+  category        String?
+  organizationId  String?
+  assignedUserId  String?
+  sourceAlertIds  String[]  @default([])
+  detectionSource String?
+  tags            String[]  @default([])
+  deleted         Boolean   @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+
+  assignedUser User?              @relation(fields: [assignedUserId], references: [id])
+  alerts       Alert[]
+  auditEntries IncidentAuditLog[]
+  caseIncidents CaseIncident[]
+
+  @@index([status])
+  @@index([severity])
+  @@index([priority])
+  @@index([assignedUserId])
+  @@index([organizationId])
+  @@map("incidents")
+}
+
+model IncidentAuditLog {
+  id             String   @id @default(cuid())
+  incidentId     String
+  action         String // incident_created|status_changed|owner_assigned|owner_reassigned|owner_removed|severity_updated|priority_updated|incident_updated|resolved|closed|reopened
+  actorId        String
+  actorName      String?
+  previousValues Json?
+  newValues      Json?
+  timestamp      DateTime @default(now())
+
+  incident Incident @relation(fields: [incidentId], references: [id])
+
+  @@index([incidentId])
+  @@map("incident_audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Forensic Investigation & Case Management – issue #126
+// ---------------------------------------------------------------------------
+
+enum CaseStatus {
+  DRAFT
+  ACTIVE
+  IN_REVIEW
+  SUSPENDED
+  CLOSED
+  ARCHIVED
+}
+
+enum CaseSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CaseAssigneeRole {
+  INVESTIGATOR
+  LEGAL_OBSERVER
+  EXTERNAL_AUDITOR
+}
+
+model Case {
+  id                 String       @id @default(uuid())
+  caseNumber         String       @unique
+  title              String
+  description        String
+  status             CaseStatus   @default(DRAFT)
+  severity           CaseSeverity @default(MEDIUM)
+  leadInvestigatorId String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  closedAt           DateTime?
+  nextReviewAt       DateTime?
+
+  leadInvestigator   User?        @relation("LeadInvestigator", fields: [leadInvestigatorId], references: [id], onDelete: SetNull)
+  assignees          CaseAssignee[]
+  incidents          CaseIncident[]
+  activityLogs       CaseActivityLog[]
+  notes              InvestigationNote[]
+
+  @@index([status])
+  @@index([severity])
+  @@index([leadInvestigatorId])
+  @@index([caseNumber])
+  @@map("cases")
+}
+
+model CaseAssignee {
+  id         String           @id @default(uuid())
+  caseId     String
+  userId     String
+  role       CaseAssigneeRole @default(INVESTIGATOR)
+  assignedAt DateTime         @default(now())
+
+  case       Case             @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([caseId, userId])
+  @@index([userId])
+  @@map("case_assignees")
+}
+
+model CaseIncident {
+  id         String   @id @default(uuid())
+  caseId     String
+  incidentId String
+  linkedAt   DateTime @default(now())
+
+  case       Case     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+
+  @@unique([caseId, incidentId])
+  @@index([incidentId])
+  @@map("case_incidents")
+}
+
+model CaseActivityLog {
+  id            String   @id @default(uuid())
+  caseId        String
+  actorId       String
+  action        String
+  ipAddress     String?
+  changedFields Json?
+  timestamp     DateTime @default(now())
+
+  case          Case     @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  actor         User     @relation("CaseActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([caseId])
+  @@index([actorId])
+  @@map("case_activity_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Protocol Health Monitoring
+// ---------------------------------------------------------------------------
+
+model ProtocolHealthMetric {
+  id                     String   @id @default(cuid())
+  chainId                String
+  timestamp              DateTime @default(now())
+  transactionCount       Int      @default(0)
+  failedTransactionCount Int      @default(0)
+  contractCallCount      Int      @default(0)
+  contractDeployCount    Int      @default(0)
+  uniqueSenders          Int      @default(0)
+  monitorHealthy         Boolean  @default(true)
+
+  @@index([chainId, timestamp])
+  @@map("protocol_health_metrics")
+}
+
+model ProtocolHealthAlert {
+  id             String    @id @default(cuid())
+  chainId        String
+  alertType      String
+  severity       String    @default("medium")
+  status         String    @default("open")
+  message        String
+  metadata       Json?
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+  createdAt      DateTime  @default(now())
+
+  @@index([chainId, status])
+  @@index([status])
+  @@map("protocol_health_alerts")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  owner       User         @relation("OrganizationOwner", fields: [ownerId], references: [id])
+  memberships Membership[]
+  invitations Invitation[]
+
+  @@index([ownerId])
+  @@map("organizations")
+}
+
+model Membership {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Invitation {
+  id             String    @id @default(cuid())
+  organizationId String
+  inviteeEmail   String
+  role           String
+  status         String    @default("pending")
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  invitedById    String
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id])
+  invitedBy    User                 @relation(fields: [invitedById], references: [id])
+  auditEntries InvitationAuditLog[]
+
+  @@index([organizationId])
+  @@index([inviteeEmail])
+  @@index([status])
+  @@map("invitations")
+}
+
+model ReputationScore {
+  id            String   @id @default(cuid())
+  walletAddress String
+  chainId       String
+  score         Int
+  tier          String
+  breakdown     Json
+  indicators    Json
+  calculatedAt  DateTime @default(now())
+
+  @@index([walletAddress, chainId])
+  @@index([walletAddress, chainId, calculatedAt])
+  @@map("reputation_scores")
+}
+
+model InvitationAuditLog {
+  id           String   @id @default(cuid())
+  invitationId String
+  action       String
+  actorId      String?
+  actorEmail   String?
+  metadata     Json?
+  timestamp    DateTime @default(now())
+
+  invitation Invitation @relation(fields: [invitationId], references: [id])
+
+  @@index([invitationId])
+  @@map("invitation_audit_logs")
+}
